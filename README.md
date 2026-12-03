@@ -6,9 +6,11 @@
 
 ![演示截图](docs/screenshot.png)
 
+> 仓库名「大地图游戏加载机制」含中文，GitHub 的仓库名只接受 ASCII，因此 slug 取 `seamless-world-streaming`；中文标题保留在此处与仓库描述中。
+
 ## 在线演示
 
-- GitHub Pages：<https://zbw230-png.github.io/%E5%A4%A7%E5%9C%B0%E5%9B%BE%E6%B8%B8%E6%88%8F%E5%8A%A0%E8%BD%BD%E6%9C%BA%E5%88%B6/>
+- GitHub Pages：<https://zbw230-png.github.io/seamless-world-streaming/>
 - 本地运行：直接双击 `index.html`（首次加载需要联网取 three.js CDN），或 `npx serve .` 后访问本地地址。
 
 ## 四支柱架构
@@ -85,7 +87,7 @@
 
 ```powershell
 # 方式一：克隆
-git clone https://github.com/zbw230-png/大地图游戏加载机制.git "$env:USERPROFILE\.dsh\skills\seamless-world-streaming"
+git clone https://github.com/zbw230-png/seamless-world-streaming.git "$env:USERPROFILE\.dsh\skills\seamless-world-streaming"
 
 # 方式二：已有本地副本，直接拷
 Copy-Item .\seamless-world-streaming "$env:USERPROFILE\.dsh\skills\seamless-world-streaming" -Recurse
