@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>无缝大世界流式加载技术演示 · Free Camera Demo</title>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<style>
+  :root {
+    --bg: #0b101b;
+    --panel: rgba(13, 19, 32, 0.86);
+    --border: rgba(94, 234, 212, 0.22);
+    --accent: #2dd4bf;
+    --warn: #fbbf24;
+    --danger: #f43f5e;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  #canvas-wrap { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  /* Top Bar */
+  .topbar {
+    position: fixed; top: 12px; left: 12px; z-index: 20;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    backdrop-filter: blur(10px); padding: 8px 12px; border-radius: 10px;
+    max-width: calc(100vw - 380px);
+  }
+  .brand { font-weight: 700; font-size: 13px; color: var(--accent); letter-spacing: 0.5px; margin-right: 6px; }
+  .btn-group { display: flex; gap: 4px; background: rgba(255,255,255,0.04); padding: 3px; border-radius: 7px; }
+  button {
+    background: transparent; color: var(--text); border: 1px solid transparent;
+    padding: 5px 10px; border-radius: 5px; font-size: 12px; cursor: pointer; transition: 0.15s;
+  }
+  button:hover { background: rgba(255,255,255,0.08); }
+  button.active { background: rgba(45, 212, 191, 0.18); border-color: var(--accent); color: #99f6e4; }
+  button.warn-active { background: rgba(251, 191, 36, 0.18); border-color: var(--warn); color: #fde68a; }
+  button.outline { border-color: rgba(148,163,184,0.3); }
+
+  /* Bottom Controls Bar */
+  .bottombar {
+    position: fixed; bottom: 12px; left: 12px; z-index: 20;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    backdrop-filter: blur(10px); padding: 8px 12px; border-radius: 10px;
+  }
+  .hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .hint b { color: var(--text); }
+
+  /* Right Engineering Dashboard */
+  .dashboard {
+    position: fixed; top: 12px; right: 12px; bottom: 12px; width: 340px; z-index: 25;
+    background: var(--panel); border: 1px solid var(--border);
+    backdrop-filter: blur(12px); border-radius: 12px;
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: transform 0.25s ease;
+  }
+  .dashboard.collapsed { transform: translateX(360px); }
+  .dash-toggle {
+    position: fixed; top: 12px; right: 12px; z-index: 30;
+    background: var(--panel); border: 1px solid var(--border); color: var(--accent);
+    padding: 7px 11px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    backdrop-filter: blur(8px);
+  }
+  .dash-header {
+    padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .dash-title { font-size: 13px; font-weight: 700; color: var(--accent); }
+  .dash-body { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 8px; padding: 9px 10px;
+  }
+  .card-title {
+    font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.6px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px; }
+  .kv { background: rgba(0,0,0,0.22); padding: 5px 7px; border-radius: 5px; }
+  .kv span { display: block; color: var(--muted); font-size: 10px; }
+  .kv strong { font-size: 13px; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #radar { width: 100%; height: 185px; background: #070b14; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08); }
+  #profiler { width: 100%; height: 64px; background: #070b14; border-radius: 6px; }
+  .log-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
+    max-height: 92px; overflow-y: auto; color: #99f6e4; line-height: 1.5;
+  }
+  .log-box .dim { color: var(--muted); }
+  .entity-list { display: flex; flex-direction: column; gap: 4px; max-height: 92px; overflow-y: auto; font-size: 11px; }
+  .entity-row { display: flex; justify-content: space-between; padding: 3px 6px; background: rgba(0,0,0,0.2); border-radius: 4px; }
+  .badge { padding: 1px 6px; border-radius: 99px; font-size: 10px; font-weight: 600; }
+  .b-active { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+  .b-load { background: rgba(251,191,36,0.2); color: #fde68a; }
+  .b-cool { background: rgba(244,63,94,0.2); color: #fda4af; }
+
+  /* Compression Inspector Modal */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(5, 9, 18, 0.78); backdrop-filter: blur(6px);
+    z-index: 50; display: none; align-items: center; justify-content: center;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 680px; max-width: 94vw; background: #0f172a; border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; }
+  .modal-grid { display: grid; grid-template-columns: 260px 1fr; gap: 14px; }
+  #heatmap { width: 256px; height: 256px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12); cursor: crosshair; image-rendering: pixelated; }
+  .formula-box {
+    background: rgba(0,0,0,0.3); border-radius: 8px; padding: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6;
+  }
+  .cell-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 8px 0; text-align: center; font-size: 11px; }
+  .cell-box { padding: 6px; border-radius: 5px; background: rgba(255,255,255,0.05); }
+  .cell-box.target { border: 1px solid var(--accent); background: rgba(45,212,191,0.16); color: #99f6e4; }
+</style>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+
+<!-- Top Controls -->
+<div class="topbar">
+  <span class="brand">SEAMLESS WORLD STREAMING</span>
+  <div class="btn-group">
+    <button id="mode-free" class="active">自由飞行</button>
+    <button id="mode-overhead">高空俯瞰</button>
+    <button id="mode-cruise">自动巡航</button>
+  </div>
+  <div class="btn-group">
+    <button id="anchor-cam" class="active">加载中心: 随相机</button>
+    <button id="anchor-char">随角色(上帝视角)</button>
+  </div>
+  <button id="btn-reset" class="outline">重置视角</button>
+  <button id="btn-rings" class="active">3D 投影环</button>
+</div>
+
+<!-- Bottom Controls -->
+<div class="bottombar">
+  <button id="btn-fog" class="active">雾只挡边: 开 (35~50m)</button>
+  <div class="btn-group" id="speed-group">
+    <button data-speed="1">1x</button>
+    <button data-speed="1.5" class="active">1.5x</button>
+    <button data-speed="3">3x</button>
+    <button data-speed="8">8x</button>
+  </div>
+  <button id="btn-inspector" class="outline">存得小: 差分压缩透视</button>
+  <div class="hint">
+    <b>左键拖拽</b>旋转 · <b>右键拖拽</b>平移 · <b>WASD</b>飞行 · <b>E/Space</b>上升 · <b>Q/C</b>下降 · <b>Shift</b>冲刺
+  </div>
+</div>
+
+<button id="btn-toggle-dash" class="dash-toggle">收起面板</button>
+
+<!-- Right Dashboard -->
+<aside id="dashboard" class="dashboard">
+  <div class="dash-header">
+    <span class="dash-title">实时流式引擎监控</span>
+    <span id="fps-badge" style="font-family:monospace;font-size:12px;color:#6ee7b7;">60 FPS</span>
+  </div>
+  <div class="dash-body">
+    <div class="card">
+      <div class="card-title"><span>2D 战术雷达 (32m Chunk / 128m Page)</span><span id="pos-label">0, 0</span></div>
+      <canvas id="radar" width="310" height="185"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>核心指标</span><span>9.2×6.1km 大陆</span></div>
+      <div class="kv-grid">
+        <div class="kv"><span>活跃区块 (32m²)</span><strong id="st-chunks">0</strong></div>
+        <div class="kv"><span>构建队列 (4阶段)</span><strong id="st-queue">0</strong></div>
+        <div class="kv"><span>单块压缩体积</span><strong>~8.1 KB</strong></div>
+        <div class="kv"><span>整图对比</span><strong>325MB / 4.3GB</strong></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>主线程分帧建造 Profiler</span>
+        <label style="font-size:11px;color:#e2e8f0;cursor:pointer;">
+          <input type="checkbox" id="chk-slice" checked /> 2ms 限制
+        </label>
+      </div>
+      <canvas id="profiler" width="310" height="64"></canvas>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-top:4px;">
+        <span>绿线=2ms预算 · 红线=16.7ms</span>
+        <span id="st-ms">0.00 ms</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>实体懒加载 + 120s 延迟回收</span><span id="st-ent">0 活跃</span></div>
+      <div id="entity-list" class="entity-list"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>后台读页 (4×4=157KB) SHA-256 日志</span></div>
+      <div id="page-log" class="log-box"></div>
+    </div>
+  </div>
+</aside>
+
+<!-- Compression Inspector Modal -->
+<div id="modal-bg" class="modal-bg">
+  <div class="modal">
+    <div class="modal-head">
+      <strong style="color:#2dd4bf;">存得小：平面预测差分压缩透视 (33×33 整数毫米高度图)</strong>
+      <button id="btn-close-modal" class="outline">关闭</button>
+    </div>
+    <div class="modal-grid">
+      <div>
+        <canvas id="heatmap" width="256" height="256"></canvas>
+        <div style="font-size:11px;color:#94a3b8;margin-top:6px;">点击热力图任意像素查看 3×3 邻域预测</div>
+      </div>
+      <div class="formula-box">
+        <div id="insp-chunk" style="color:#fde68a;margin-bottom:6px;">当前区块: (0, 0)</div>
+        <div>预测公式: <b>P = L + T - TL</b></div>
+        <div>残差存储: <b>Δ = H - P</b></div>
+        <div class="cell-grid" id="insp-cells"></div>
+        <div id="insp-math"></div>
+        <div id="insp-stats" style="margin-top:8px;color:#6ee7b7;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ===== Constants matching the 4-Pillar Architecture =====
+  const CHUNK_SIZE = 32;
+  const GRID_N = 33;          // 32m + 1 shared border vertex
+  const LOAD_RADIUS = 50;
+  const UNLOAD_RADIUS = 66;   // 16m hysteresis band
+  const LOOKAHEAD_SEC = 2.5;
+  const FOG_NEAR = 35;
+  const FOG_FAR = 50;
+  const ENTITY_TTL = 120.0;   // 120s delayed eviction
+  const WATER_LEVEL = -1.2;
+
+  // ===== Deterministic Continuous Terrain Height (meters) =====
+  function sampleHeight(wx, wz) {
+    const h1 = 10.5 * Math.sin(wx * 0.017) * Math.cos(wz * 0.015);
+    const h2 = 4.2 * Math.sin(wx * 0.043 + wz * 0.031);
+    const h3 = 1.6 * Math.cos(wx * 0.085 - wz * 0.068);
+    const valley = -2.2 * Math.exp(-Math.pow((wx * 0.012 - Math.sin(wz * 0.012) * 1.4), 2) * 2.5);
+    return h1 + h2 + h3 + valley + 1.5;
+  }
+
+  function hash2D(ix, iz) {
+    let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263);
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  }
+
+  function pseudoSha256(px, pz) {
+    let h = "";
+    for (let i = 0; i < 8; i++) {
+      const v = Math.floor(hash2D(px * 13 + i * 7, pz * 17 - i * 11) * 0xffffffff);
+      h += v.toString(16).padStart(8, "0");
+    }
+    return h;
+  }
+
+  // ===== Three.js Scene Setup =====
+  const wrap = document.getElementById("canvas-wrap");
+  const scene = new THREE.Scene();
+  const FOG_COLOR = new THREE.Color(0x9fc2d9);
+  scene.background = FOG_COLOR;
+  const activeFog = new THREE.Fog(FOG_COLOR, FOG_NEAR, FOG_FAR);
+  scene.fog = activeFog;
+
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 600);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  wrap.appendChild(renderer.domElement);
+
+  const hemiLight = new THREE.HemisphereLight(0xdff4ff, 0x3b4d3b, 0.85);
+  scene.add(hemiLight);
+  const sunLight = new THREE.DirectionalLight(0xfff5dc, 0.95);
+  sunLight.position.set(60, 110, 45);
+  scene.add(sunLight);
+
+  // ===== Character Avatar (for God-View / Auto-Cruise) =====
+  const avatarGroup = new THREE.Group();
+  const avatarBody = new THREE.Mesh(
+    new THREE.ConeGeometry(0.9, 2.6, 6),
+    new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x0f766e, emissiveIntensity: 0.7 })
+  );
+  avatarBody.position.y = 1.6;
+  const avatarBeacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.12, 0.12, 18, 8),
+    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.28 })
+  );
+  avatarBeacon.position.y = 10;
+  avatarGroup.add(avatarBody, avatarBeacon);
+  scene.add(avatarGroup);
+
+  // ===== 3D Ground-Projected Streaming Rings =====
+  const ringsGroup = new THREE.Group();
+  scene.add(ringsGroup);
+
+  function createGroundRing(radius, color, dashed = false) {
+    const segs = 96;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      pts.push(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = dashed
+      ? new THREE.LineDashedMaterial({ color, dashSize: 2.5, gapSize: 1.8 })
+      : new THREE.LineBasicMaterial({ color });
+    const line = new THREE.Line(geo, mat);
+    if (dashed) line.computeLineDistances();
+    return line;
+  }
+
+  const ringLoad = createGroundRing(LOAD_RADIUS, 0x2dd4bf, false);
+  const ringUnload = createGroundRing(UNLOAD_RADIUS, 0xf43f5e, true);
+  const ringLookahead = createGroundRing(LOAD_RADIUS, 0xfbbf24, true);
+  ringsGroup.add(ringLoad, ringUnload, ringLookahead);
+
+  function conformRingToTerrain(line, cx, cz, radius) {
+    const pos = line.geometry.attributes.position;
+    const segs = pos.count - 1;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const wx = cx + Math.cos(a) * radius;
+      const wz = cz + Math.sin(a) * radius;
+      const wy = Math.max(WATER_LEVEL, sampleHeight(wx, wz)) + 0.35;
+      pos.setXYZ(i, wx, wy, wz);
+    }
+    pos.needsUpdate = true;
+    if (line.material.isLineDashedMaterial) line.computeLineDistances();
+  }
+
+  // ===== State =====
+  let camMode = "free";      // "free" | "overhead" | "cruise"
+  let anchorMode = "cam";    // "cam" | "char"
+  let fogEnabled = true;
+  let ringsVisible = true;
+  let speedMul = 1.5;
+  let timeSliceEnabled = true;
+
+  // Free Camera State (damped)
+  const camState = {
+    pos: new THREE.Vector3(0, 16, 26),
+    targetPos: new THREE.Vector3(0, 16, 26),
+    yaw: 0,
+    pitch: -0.32,
+    targetYaw: 0,
+    targetPitch: -0.32,
+    vel: new THREE.Vector3(),
+    lastPos: new THREE.Vector3(0, 16, 26)
+  };
+
+  // Character Patrol State
+  const charState = {
+    t: 0,
+    pos: new THREE.Vector3(0, 4, 0),
+    vel: new THREE.Vector3(0, 0, -6)
+  };
+
+  // Input Handling
+  const keys = {};
+  let dragBtn = -1;
+  let lastMouse = { x: 0, y: 0 };
+
+  window.addEventListener("keydown", e => { keys[e.code] = true; });
+  window.addEventListener("keyup", e => { keys[e.code] = false; });
+
+  renderer.domElement.addEventListener("contextmenu", e => e.preventDefault());
+  renderer.domElement.addEventListener("mousedown", e => {
+    dragBtn = e.button;
+    lastMouse.x = e.clientX;
+    lastMouse.y = e.clientY;
+  });
+  window.addEventListener("mouseup", () => { dragBtn = -1; });
+  window.addEventListener("mousemove", e => {
+    if (dragBtn === -1) return;
+    const dx = e.clientX - lastMouse.x;
+    const dy = e.clientY - lastMouse.y;
+    lastMouse.x = e.clientX;
+    lastMouse.y = e.clientY;
+
+    if (dragBtn === 0) {
+      camState.targetYaw -= dx * 0.0045;
+      camState.targetPitch = Math.max(-1.48, Math.min(1.48, camState.targetPitch - dy * 0.0045));
+    } else if (dragBtn === 2) {
+      const right = new THREE.Vector3(Math.cos(camState.yaw), 0, -Math.sin(camState.yaw));
+      const fwd = new THREE.Vector3(-Math.sin(camState.yaw), 0, -Math.cos(camState.yaw));
+      const panScale = Math.max(0.06, camState.pos.y * 0.004);
+      camState.targetPos.addScaledVector(right, -dx * panScale);
+      camState.targetPos.addScaledVector(fwd, dy * panScale);
+    }
+  });
+  renderer.domElement.addEventListener("wheel", e => {
+    const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(camState.pitch, camState.yaw, 0, "YXZ"));
+    const step = -Math.sign(e.deltaY) * Math.max(3, camState.pos.y * 0.14);
+    camState.targetPos.addScaledVector(dir, step);
+  }, { passive: true });
+
+  // ===== Streaming Manager (Pages, Chunks, 4-Stage 2ms Builder) =====
+  const loadedPages = new Set();
+  const chunks = new Map(); // key "cx,cz" -> chunkObj
+  const buildQueue = [];
+  const pageLogs = [];
+  const frameHistory = new Array(80).fill(0);
+
+  const sharedTreeTrunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 1.4, 5);
+  const sharedTreeCrownGeo = new THREE.ConeGeometry(1.15, 2.8, 6);
+  const sharedRockGeo = new THREE.DodecahedronGeometry(0.65, 0);
+  const matTrunk = new THREE.MeshLambertMaterial({ color: 0x6b4c35 });
+  const matCrown = new THREE.MeshLambertMaterial({ color: 0x2f7d4b });
+  const matRock = new THREE.MeshLambertMaterial({ color: 0x7c8691 });
+  const matWater = new THREE.MeshPhongMaterial({ color: 0x2389da, transparent: true, opacity: 0.72, shininess: 80 });
+
+  function logPage(px, pz) {
+    const key = `${px},${pz}`;
+    if (loadedPages.has(key)) return;
+    loadedPages.add(key);
+    const sha = pseudoSha256(px, pz);
+    pageLogs.unshift({ key, sha: sha.slice(0, 14), time: new Date().toLocaleTimeString().slice(0, 8) });
+    if (pageLogs.length > 18) pageLogs.pop();
+    renderPageLogs();
+  }
+
+  function renderPageLogs() {
+    const box = document.getElementById("page-log");
+    box.innerHTML = pageLogs.map(l =>
+      `<div><span class="dim">[${l.time}]</span> Page(${l.key}) <span style="color:#6ee7b7;">✓</span> ${l.sha}…</div>`
+    ).join("");
+  }
+
+  function createChunkEntry(cx, cz) {
+    const px = Math.floor(cx / 4);
+    const pz = Math.floor(cz / 4);
+    logPage(px, pz);
+
+    const group = new THREE.Group();
+    const borderGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(CHUNK_SIZE, 0.3, CHUNK_SIZE));
+    const borderMat = new THREE.LineBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.85 });
+    const border = new THREE.LineSegments(borderGeo, borderMat);
+    border.position.set(cx * CHUNK_SIZE + CHUNK_SIZE / 2, sampleHeight(cx * CHUNK_SIZE + 16, cz * CHUNK_SIZE + 16) + 0.5, cz * CHUNK_SIZE + CHUNK_SIZE / 2);
+    group.add(border);
+    scene.add(group);
+
+    return {
+      key: `${cx},${cz}`,
+      cx, cz,
+      stage: 0, // 0:TERRAIN, 1:WATER, 2:VEG, 3:DETAILS, 4:READY
+      group,
+      border,
+      spawnTime: performance.now(),
+      heights: null
+    };
+  }
+
+  function buildStageTerrain(ch) {
+    const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const heights = new Float32Array(pos.count);
+    const ox = ch.cx * CHUNK_SIZE;
+    const oz = ch.cz * CHUNK_SIZE;
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + ox + CHUNK_SIZE / 2;
+      const wz = pos.getZ(i) + oz + CHUNK_SIZE / 2;
+      const h = sampleHeight(wx, wz);
+      pos.setY(i, h);
+      heights[i] = h;
+
+      // Elevation-based biome vertex colors
+      let r, g, b;
+      if (h < WATER_LEVEL + 0.4) { r = 0.76; g = 0.70; b = 0.52; }      // sand
+      else if (h < 5.5) { r = 0.28; g = 0.56; b = 0.31; }               // meadow
+      else if (h < 11.5) { r = 0.43; g = 0.46; b = 0.42; }              // alpine rock
+      else { r = 0.90; g = 0.94; b = 0.98; }                            // snow peak
+      colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    mesh.position.set(ox + CHUNK_SIZE / 2, 0, oz + CHUNK_SIZE / 2);
+    ch.group.add(mesh);
+    ch.heights = heights;
+  }
+
+  function buildStageWater(ch) {
+    let hasWater = false;
+    for (let i = 0; i < ch.heights.length; i += 4) {
+      if (ch.heights[i] < WATER_LEVEL) { hasWater = true; break; }
+    }
+    if (!hasWater) return;
+    const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, matWater);
+    mesh.position.set(ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2, WATER_LEVEL, ch.cz * CHUNK_SIZE + CHUNK_SIZE / 2);
+    ch.group.add(mesh);
+  }
+
+  function buildStageVegetation(ch) {
+    const ox = ch.cx * CHUNK_SIZE;
+    const oz = ch.cz * CHUNK_SIZE;
+    const count = 8;
+    const transforms = [];
+    for (let i = 0; i < count; i++) {
+      const rx = hash2D(ch.cx * 31 + i, ch.cz * 19 + 3);
+      const rz = hash2D(ch.cx * 17 + 5, ch.cz * 29 + i);
+      const wx = ox + rx * CHUNK_SIZE;
+      const wz = oz + rz * CHUNK_SIZE;
+      const wy = sampleHeight(wx, wz);
+      if (wy > WATER_LEVEL + 0.6 && wy < 7.2) {
+        const s = 0.75 + hash2D(ch.cx + i, ch.cz - i) * 0.65;
+        transforms.push({ wx, wy, wz, s });
+      }
+    }
+    if (!transforms.length) return;
+    const trunks = new THREE.InstancedMesh(sharedTreeTrunkGeo, matTrunk, transforms.length);
+    const crowns = new THREE.InstancedMesh(sharedTreeCrownGeo, matCrown, transforms.length);
+    const m = new THREE.Matrix4();
+    transforms.forEach((t, idx) => {
+      m.makeTranslation(t.wx, t.wy + 0.7 * t.s, t.wz).scale(new THREE.Vector3(t.s, t.s, t.s));
+      trunks.setMatrixAt(idx, m);
+      m.makeTranslation(t.wx, t.wy + 2.2 * t.s, t.wz).scale(new THREE.Vector3(t.s, t.s, t.s));
+      crowns.setMatrixAt(idx, m);
+    });
+    ch.group.add(trunks, crowns);
+  }
+
+  function buildStageDetails(ch) {
+    const ox = ch.cx * CHUNK_SIZE;
+    const oz = ch.cz * CHUNK_SIZE;
+    const rocks = [];
+    for (let i = 0; i < 4; i++) {
+      const wx = ox + hash2D(ch.cx * 41 + i, ch.cz * 13) * CHUNK_SIZE;
+      const wz = oz + hash2D(ch.cx * 11, ch.cz * 37 + i) * CHUNK_SIZE;
+      const wy = sampleHeight(wx, wz);
+      if (wy > WATER_LEVEL + 0.3) rocks.push({ wx, wy, wz, s: 0.5 + hash2D(i, ch.cx + ch.cz) * 0.8 });
+    }
+    if (!rocks.length) return;
+    const inst = new THREE.InstancedMesh(sharedRockGeo, matRock, rocks.length);
+    const m = new THREE.Matrix4();
+    rocks.forEach((r, i) => {
+      m.makeTranslation(r.wx, r.wy + 0.25, r.wz).scale(new THREE.Vector3(r.s, r.s * 0.7, r.s));
+      inst.setMatrixAt(i, m);
+    });
+    ch.group.add(inst);
+  }
+
+  function disposeChunk(ch) {
+    ch.group.traverse(obj => {
+      if (obj.geometry && obj.geometry !== sharedTreeTrunkGeo && obj.geometry !== sharedTreeCrownGeo && obj.geometry !== sharedRockGeo) {
+        obj.geometry.dispose();
+      }
+      if (obj.material && obj.material !== matTrunk && obj.material !== matCrown && obj.material !== matRock && obj.material !== matWater) {
+        obj.material.dispose();
+      }
+    });
+    scene.remove(ch.group);
+  }
+
+  // ===== Lazy Entity System (60-120ms Async Load + 120s Delayed Eviction) =====
+  const entities = new Map();
+  const entGeo = new THREE.OctahedronGeometry(0.95, 0);
+  const entWireMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, wireframe: true });
+  const entActiveMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0x9d174d, emissiveIntensity: 0.45 });
+
+  function updateEntities(dt, ax, az) {
+    const cellX = Math.floor(ax / 40);
+    const cellZ = Math.floor(az / 40);
+
+    // Ensure nearby entity descriptors exist
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ex = cellX + dx;
+        const ez = cellZ + dz;
+        const id = `ENT_${ex}_${ez}`;
+        if (!entities.has(id) && hash2D(ex * 7, ez * 13) > 0.42) {
+          const wx = ex * 40 + hash2D(ex, ez) * 32;
+          const wz = ez * 40 + hash2D(ez, ex) * 32;
+          const wy = sampleHeight(wx, wz);
+          if (wy > WATER_LEVEL + 0.5) {
+            entities.set(id, { id, wx, wy: wy + 1.3, wz, state: "DORMANT", timer: 0, mesh: null });
+          }
+        }
+      }
+    }
+
+    for (const [id, e] of entities) {
+      const d = Math.hypot(e.wx - ax, e.wz - az);
+      if (d <= LOAD_RADIUS) {
+        if (e.state === "DORMANT") {
+          e.state = "LOADING";
+          e.timer = 0.06 + Math.random() * 0.06; // 60-120ms simulated async load
+          e.mesh = new THREE.Mesh(entGeo, entWireMat);
+          e.mesh.position.set(e.wx, e.wy, e.wz);
+          scene.add(e.mesh);
+        } else if (e.state === "COOLDOWN") {
+          // Cache hit within 120s!
+          e.state = "ACTIVE";
+          e.mesh.visible = true;
+        } else if (e.state === "LOADING") {
+          e.timer -= dt;
+          if (e.timer <= 0) {
+            e.state = "ACTIVE";
+            e.mesh.material = entActiveMat;
+          }
+        }
+      } else if (d > UNLOAD_RADIUS) {
+        if (e.state === "ACTIVE" || e.state === "LOADING") {
+          e.state = "COOLDOWN";
+          e.timer = ENTITY_TTL;
+          if (e.mesh) e.mesh.visible = false;
+        } else if (e.state === "COOLDOWN") {
+          e.timer -= dt;
+          if (e.timer <= 0) {
+            if (e.mesh) scene.remove(e.mesh);
+            entities.delete(id);
+          }
+        }
+      }
+      if (e.mesh && e.mesh.visible) {
+        e.mesh.rotation.y += dt * 1.4;
+      }
+    }
+  }
+
+  // ===== 2D Radar & Profiler Drawing =====
+  const radarCtx = document.getElementById("radar").getContext("2d");
+  const profCtx = document.getElementById("profiler").getContext("2d");
+
+  function drawRadar(ax, az, predX, predZ) {
+    const w = 310, h = 185, scale = 1.1;
+    radarCtx.clearRect(0, 0, w, h);
+    const toX = x => w / 2 + (x - ax) * scale;
+    const toY = z => h / 2 + (z - az) * scale;
+
+    // Draw Chunks
+    for (const ch of chunks.values()) {
+      const rx = toX(ch.cx * CHUNK_SIZE);
+      const ry = toY(ch.cz * CHUNK_SIZE);
+      const s = CHUNK_SIZE * scale;
+      radarCtx.fillStyle = ch.stage >= 4 ? "rgba(45,212,191,0.22)" : "rgba(251,191,36,0.32)";
+      radarCtx.fillRect(rx, ry, s - 1, s - 1);
+      radarCtx.strokeStyle = "rgba(255,255,255,0.08)";
+      radarCtx.strokeRect(rx, ry, s - 1, s - 1);
+    }
+
+    // 66m Hysteresis Unload Ring
+    radarCtx.beginPath();
+    radarCtx.setLineDash([4, 3]);
+    radarCtx.strokeStyle = "#f43f5e";
+    radarCtx.arc(w / 2, h / 2, UNLOAD_RADIUS * scale, 0, Math.PI * 2);
+    radarCtx.stroke();
+
+    // 50m Load Ring
+    radarCtx.setLineDash([]);
+    radarCtx.beginPath();
+    radarCtx.strokeStyle = "#2dd4bf";
+    radarCtx.arc(w / 2, h / 2, LOAD_RADIUS * scale, 0, Math.PI * 2);
+    radarCtx.stroke();
+
+    // 2.5s Lookahead Ring
+    radarCtx.beginPath();
+    radarCtx.setLineDash([3, 3]);
+    radarCtx.strokeStyle = "#fbbf24";
+    radarCtx.arc(toX(predX), toY(predZ), LOAD_RADIUS * scale, 0, Math.PI * 2);
+    radarCtx.stroke();
+    radarCtx.setLineDash([]);
+
+    // Entities
+    for (const e of entities.values()) {
+      if (e.state === "DORMANT") continue;
+      radarCtx.fillStyle = e.state === "ACTIVE" ? "#f472b6" : (e.state === "LOADING" ? "#fbbf24" : "#64748b");
+      radarCtx.beginPath();
+      radarCtx.arc(toX(e.wx), toY(e.wz), 3, 0, Math.PI * 2);
+      radarCtx.fill();
+    }
+
+    // Anchor Dot
+    radarCtx.fillStyle = "#ffffff";
+    radarCtx.beginPath();
+    radarCtx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
+    radarCtx.fill();
+  }
+
+  function drawProfiler(ms) {
+    frameHistory.push(ms);
+    frameHistory.shift();
+    const w = 310, h = 64, maxMs = 18;
+    profCtx.clearRect(0, 0, w, h);
+
+    // 2ms budget line
+    const y2 = h - (2 / maxMs) * h;
+    profCtx.strokeStyle = "rgba(45,212,191,0.6)";
+    profCtx.beginPath(); profCtx.moveTo(0, y2); profCtx.lineTo(w, y2); profCtx.stroke();
+
+    // 16.7ms frame line
+    const y16 = h - (16.7 / maxMs) * h;
+    profCtx.strokeStyle = "rgba(244,63,94,0.5)";
+    profCtx.beginPath(); profCtx.moveTo(0, y16); profCtx.lineTo(w, y16); profCtx.stroke();
+
+    const bw = w / frameHistory.length;
+    frameHistory.forEach((v, i) => {
+      const bh = Math.min(h, (v / maxMs) * h);
+      profCtx.fillStyle = v <= 2.1 ? "#2dd4bf" : (v <= 8 ? "#fbbf24" : "#f43f5e");
+      profCtx.fillRect(i * bw, h - bh, bw - 1, bh);
+    });
+  }
+
+  // ===== Compression Inspector Modal =====
+  let inspGrid = null;
+  function openInspector() {
+    const ax = anchorMode === "cam" ? camState.pos.x : charState.pos.x;
+    const az = anchorMode === "cam" ? camState.pos.z : charState.pos.z;
+    const cx = Math.floor(ax / CHUNK_SIZE);
+    const cz = Math.floor(az / CHUNK_SIZE);
+    document.getElementById("insp-chunk").textContent = `当前脚下区块: (${cx}, ${cz}) · 33×33 整数毫米网格`;
+
+    inspGrid = [];
+    let minH = Infinity, maxH = -Infinity, within2 = 0, total = GRID_N * GRID_N;
+    for (let y = 0; y < GRID_N; y++) {
+      const row = [];
+      for (let x = 0; x < GRID_N; x++) {
+        const mm = Math.round(sampleHeight(cx * CHUNK_SIZE + x, cz * CHUNK_SIZE + y) * 1000);
+        row.push(mm);
+        if (mm < minH) minH = mm;
+        if (mm > maxH) maxH = mm;
+      }
+      inspGrid.push(row);
+    }
+
+    const hm = document.getElementById("heatmap");
+    const ctx = hm.getContext("2d");
+    const cellPx = 256 / GRID_N;
+    for (let y = 0; y < GRID_N; y++) {
+      for (let x = 0; x < GRID_N; x++) {
+        const h = inspGrid[y][x];
+        const pred = (x === 0 && y === 0) ? 0 : (y === 0 ? inspGrid[0][x - 1] : (x === 0 ? inspGrid[y - 1][0] : inspGrid[y][x - 1] + inspGrid[y - 1][x] - inspGrid[y - 1][x - 1]));
+        if (Math.abs(h - pred) <= 2) within2++;
+        const t = (h - minH) / Math.max(1, maxH - minH);
+        const r = Math.floor(20 + t * 220);
+        const g = Math.floor(60 + Math.sin(t * Math.PI) * 160);
+        const b = Math.floor(190 - t * 140);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(x * cellPx, y * cellPx, Math.ceil(cellPx), Math.ceil(cellPx));
+      }
+    }
+    document.getElementById("insp-stats").textContent = `残差落在 ±2mm 内占比: ${((within2 / total) * 100).toFixed(1)}% · 高度层压缩后 ~0.97 KB`;
+    inspectCell(16, 16);
+    document.getElementById("modal-bg").classList.add("open");
+  }
+
+  function inspectCell(x, y) {
+    if (!inspGrid) return;
+    x = Math.max(1, Math.min(GRID_N - 1, x));
+    y = Math.max(1, Math.min(GRID_N - 1, y));
+    const TL = inspGrid[y - 1][x - 1];
+    const T = inspGrid[y - 1][x];
+    const L = inspGrid[y][x - 1];
+    const H = inspGrid[y][x];
+    const P = L + T - TL;
+    const D = H - P;
+
+    document.getElementById("insp-cells").innerHTML = `
+      <div class="cell-box">TL<br><b>${TL}</b></div>
+      <div class="cell-box">T<br><b>${T}</b></div>
+      <div class="cell-box" style="opacity:0.35">TR</div>
+      <div class="cell-box">L<br><b>${L}</b></div>
+      <div class="cell-box target">H(${x},${y})<br><b>${H}</b></div>
+      <div class="cell-box" style="opacity:0.35">R</div>
+    `;
+    document.getElementById("insp-math").innerHTML =
+      `P = ${L} + ${T} - ${TL} = <b>${P} mm</b><br>` +
+      `Δ = ${H} - ${P} = <b style="color:#2dd4bf;">${D >= 0 ? "+" : ""}${D} mm</b> (仅需 1 Byte Varint)`;
+  }
+
+  document.getElementById("heatmap").addEventListener("click", e => {
+    const rect = e.target.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - rect.left) / rect.width) * GRID_N);
+    const y = Math.floor(((e.clientY - rect.top) / rect.height) * GRID_N);
+    inspectCell(x, y);
+  });
+
+  // ===== UI Wiring =====
+  function setCamMode(mode) {
+    camMode = mode;
+    ["free", "overhead", "cruise"].forEach(m => document.getElementById(`mode-${m}`).classList.toggle("active", m === mode));
+    if (mode === "overhead") {
+      camState.targetPos.set(charState.pos.x, 110, charState.pos.z + 18);
+      camState.targetPitch = -1.38;
+      camState.targetYaw = 0;
+    }
+  }
+  document.getElementById("mode-free").onclick = () => setCamMode("free");
+  document.getElementById("mode-overhead").onclick = () => setCamMode("overhead");
+  document.getElementById("mode-cruise").onclick = () => setCamMode("cruise");
+
+  document.getElementById("anchor-cam").onclick = () => {
+    anchorMode = "cam";
+    document.getElementById("anchor-cam").classList.add("active");
+    document.getElementById("anchor-char").classList.remove("active");
+  };
+  document.getElementById("anchor-char").onclick = () => {
+    anchorMode = "char";
+    document.getElementById("anchor-char").classList.add("active");
+    document.getElementById("anchor-cam").classList.remove("active");
+  };
+
+  document.getElementById("btn-reset").onclick = () => {
+    setCamMode("free");
+    camState.targetPos.set(charState.pos.x, Math.max(14, sampleHeight(charState.pos.x, charState.pos.z) + 12), charState.pos.z + 24);
+    camState.targetYaw = 0;
+    camState.targetPitch = -0.32;
+  };
+
+  document.getElementById("btn-rings").onclick = e => {
+    ringsVisible = !ringsVisible;
+    ringsGroup.visible = ringsVisible;
+    e.target.classList.toggle("active", ringsVisible);
+  };
+
+  document.getElementById("btn-fog").onclick = e => {
+    fogEnabled = !fogEnabled;
+    scene.fog = fogEnabled ? activeFog : null;
+    e.target.textContent = fogEnabled ? "雾只挡边: 开 (35~50m)" : "雾只挡边: 关 (看穿帮)";
+    e.target.classList.toggle("active", fogEnabled);
+    e.target.classList.toggle("warn-active", !fogEnabled);
+  };
+
+  document.querySelectorAll("#speed-group button").forEach(btn => {
+    btn.onclick = () => {
+      speedMul = parseFloat(btn.dataset.speed);
+      document.querySelectorAll("#speed-group button").forEach(b => b.classList.toggle("active", b === btn));
+    };
+  });
+
+  document.getElementById("chk-slice").onchange = e => { timeSliceEnabled = e.target.checked; };
+  document.getElementById("btn-inspector").onclick = openInspector;
+  document.getElementById("btn-close-modal").onclick = () => document.getElementById("modal-bg").classList.remove("open");
+
+  const dash = document.getElementById("dashboard");
+  const toggleBtn = document.getElementById("btn-toggle-dash");
+  toggleBtn.onclick = () => {
+    const collapsed = dash.classList.toggle("collapsed");
+    toggleBtn.textContent = collapsed ? "展开面板" : "收起面板";
+  };
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ===== Main Loop =====
+  let lastT = performance.now();
+  let uiAccum = 0;
+  let fpsCount = 0, fpsTimer = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+
+    // 1. Update Character Patrol Path
+    const prevChar = charState.pos.clone();
+    charState.t += dt * 0.22 * speedMul;
+    const cxPos = Math.sin(charState.t * 0.7) * 95 + charState.t * 14;
+    const czPos = Math.cos(charState.t * 0.5) * 85 - charState.t * 18;
+    const cyPos = Math.max(WATER_LEVEL, sampleHeight(cxPos, czPos));
+    charState.pos.set(cxPos, cyPos, czPos);
+    charState.vel.subVectors(charState.pos, prevChar).divideScalar(Math.max(0.001, dt));
+    avatarGroup.position.copy(charState.pos);
+
+    // 2. Update Camera
+    if (camMode === "cruise") {
+      const dir = charState.vel.clone().setY(0).normalize();
+      camState.targetPos.set(charState.pos.x - dir.x * 16, charState.pos.y + 9.5, charState.pos.z - dir.z * 16);
+      camState.targetYaw = Math.atan2(-dir.x, -dir.z);
+      camState.targetPitch = -0.34;
+    } else {
+      const sprint = (keys["ShiftLeft"] || keys["ShiftRight"]) ? 3.0 : 1.0;
+      const moveSpeed = 16 * speedMul * sprint * dt;
+      const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(camState.pitch, camState.yaw, 0, "YXZ"));
+      const right = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(0, camState.yaw, 0, "YXZ"));
+
+      if (keys["KeyW"] || keys["ArrowUp"]) camState.targetPos.addScaledVector(forward, moveSpeed);
+      if (keys["KeyS"] || keys["ArrowDown"]) camState.targetPos.addScaledVector(forward, -moveSpeed);
+      if (keys["KeyD"] || keys["ArrowRight"]) camState.targetPos.addScaledVector(right, moveSpeed);
+      if (keys["KeyA"] || keys["ArrowLeft"]) camState.targetPos.addScaledVector(right, -moveSpeed);
+      if (keys["KeyE"] || keys["Space"]) camState.targetPos.y += moveSpeed;
+      if (keys["KeyQ"] || keys["KeyC"]) camState.targetPos.y -= moveSpeed;
+    }
+
+    // Soft terrain floor & 260m ceiling
+    const groundY = Math.max(WATER_LEVEL, sampleHeight(camState.targetPos.x, camState.targetPos.z));
+    camState.targetPos.y = Math.max(groundY + 2.2, Math.min(260, camState.targetPos.y));
+
+    const damp = 1 - Math.exp(-10 * dt);
+    camState.lastPos.copy(camState.pos);
+    camState.pos.lerp(camState.targetPos, damp);
+    camState.yaw += (camState.targetYaw - camState.yaw) * damp;
+    camState.pitch += (camState.targetPitch - camState.pitch) * damp;
+    camState.vel.subVectors(camState.pos, camState.lastPos).divideScalar(Math.max(0.001, dt));
+
+    camera.position.copy(camState.pos);
+    camera.rotation.order = "YXZ";
+    camera.rotation.set(camState.pitch, camState.yaw, 0);
+
+    // 3. Streaming Anchor & 2.5s Velocity Lookahead
+    const anchor = anchorMode === "cam" ? camState.pos : charState.pos;
+    const vel = anchorMode === "cam" ? camState.vel : charState.vel;
+    const vx = Math.max(-28, Math.min(28, vel.x * LOOKAHEAD_SEC));
+    const vz = Math.max(-28, Math.min(28, vel.z * LOOKAHEAD_SEC));
+    const predX = anchor.x + vx;
+    const predZ = anchor.z + vz;
+
+    // Schedule Chunks
+    const minCX = Math.floor((Math.min(anchor.x, predX) - LOAD_RADIUS) / CHUNK_SIZE) - 1;
+    const maxCX = Math.floor((Math.max(anchor.x, predX) + LOAD_RADIUS) / CHUNK_SIZE) + 1;
+    const minCZ = Math.floor((Math.min(anchor.z, predZ) - LOAD_RADIUS) / CHUNK_SIZE) - 1;
+    const maxCZ = Math.floor((Math.max(anchor.z, predZ) + LOAD_RADIUS) / CHUNK_SIZE) + 1;
+
+    for (let cz = minCZ; cz <= maxCZ; cz++) {
+      for (let cx = minCX; cx <= maxCX; cx++) {
+        const centerX = cx * CHUNK_SIZE + CHUNK_SIZE / 2;
+        const centerZ = cz * CHUNK_SIZE + CHUNK_SIZE / 2;
+        const dA = Math.hypot(centerX - anchor.x, centerZ - anchor.z);
+        const dP = Math.hypot(centerX - predX, centerZ - predZ);
+        if (dA <= LOAD_RADIUS || dP <= LOAD_RADIUS) {
+          const key = `${cx},${cz}`;
+          if (!chunks.has(key)) {
+            const entry = createChunkEntry(cx, cz);
+            chunks.set(key, entry);
+            buildQueue.push(entry);
+          }
+        }
+      }
+    }
+
+    // Hysteresis Unload (>66m from both anchor and lookahead)
+    for (const [key, ch] of chunks) {
+      const centerX = ch.cx * CHUNK_SIZE + CHUNK_SIZE / 2;
+      const centerZ = ch.cz * CHUNK_SIZE + CHUNK_SIZE / 2;
+      const dA = Math.hypot(centerX - anchor.x, centerZ - anchor.z);
+      const dP = Math.hypot(centerX - predX, centerZ - predZ);
+      if (dA > UNLOAD_RADIUS && dP > UNLOAD_RADIUS) {
+        disposeChunk(ch);
+        chunks.delete(key);
+      } else if (ch.border && ch.stage >= 4) {
+        const age = (now - ch.spawnTime) / 1000;
+        ch.border.material.opacity = Math.max(0, 0.85 - age * 0.65);
+        ch.border.visible = !fogEnabled || ch.border.material.opacity > 0.02;
+      }
+    }
+
+    // 4. Main-Thread 2ms Time-Sliced Builder
+    const tBuildStart = performance.now();
+    while (buildQueue.length > 0) {
+      const task = buildQueue[0];
+      if (!chunks.has(task.key)) { buildQueue.shift(); continue; }
+      if (task.stage === 0) buildStageTerrain(task);
+      else if (task.stage === 1) buildStageWater(task);
+      else if (task.stage === 2) buildStageVegetation(task);
+      else if (task.stage === 3) buildStageDetails(task);
+      task.stage++;
+      if (task.stage >= 4) buildQueue.shift();
+      if (timeSliceEnabled && (performance.now() - tBuildStart) >= 2.0) break;
+    }
+    const buildMs = performance.now() - tBuildStart;
+
+    // 5. Update Entities & 3D Rings
+    updateEntities(dt, anchor.x, anchor.z);
+    if (ringsVisible) {
+      conformRingToTerrain(ringLoad, anchor.x, anchor.z, LOAD_RADIUS);
+      conformRingToTerrain(ringUnload, anchor.x, anchor.z, UNLOAD_RADIUS);
+      conformRingToTerrain(ringLookahead, predX, predZ, LOAD_RADIUS);
+    }
+
+    renderer.render(scene, camera);
+
+    // 6. Throttled HUD Update
+    fpsCount++;
+    fpsTimer += dt;
+    if (fpsTimer >= 0.5) {
+      document.getElementById("fps-badge").textContent = `${Math.round(fpsCount / fpsTimer)} FPS`;
+      fpsCount = 0; fpsTimer = 0;
+    }
+
+    uiAccum += dt;
+    if (uiAccum >= 0.08) {
+      uiAccum = 0;
+      document.getElementById("pos-label").textContent = `${anchor.x.toFixed(0)}m, ${anchor.z.toFixed(0)}m`;
+      document.getElementById("st-chunks").textContent = chunks.size;
+      document.getElementById("st-queue").textContent = buildQueue.length;
+      document.getElementById("st-ms").textContent = `${buildMs.toFixed(2)} ms`;
+      drawRadar(anchor.x, anchor.z, predX, predZ);
+      drawProfiler(buildMs);
+
+      const list = Array.from(entities.values()).filter(e => e.state !== "DORMANT").slice(0, 6);
+      const activeCnt = list.filter(e => e.state === "ACTIVE").length;
+      document.getElementById("st-ent").textContent = `${activeCnt} 活跃`;
+      document.getElementById("entity-list").innerHTML = list.map(e => {
+        const cls = e.state === "ACTIVE" ? "b-active" : (e.state === "LOADING" ? "b-load" : "b-cool");
+        const txt = e.state === "COOLDOWN" ? `缓存 ${e.timer.toFixed(0)}s` : e.state;
+        return `<div class="entity-row"><span>${e.id}</span><span class="badge ${cls}">${txt}</span></div>`;
+      }).join("") || `<div style="color:#64748b;font-size:11px;">视野内暂无实体</div>`;
+    }
+  }
+
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
